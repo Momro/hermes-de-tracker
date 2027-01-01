@@ -1,0 +1,10 @@
+{
+  "domain": "hermes_tracking",
+  "name": "Hermes Tracking",
+  "dependencies": ["http"],
+  "codeowners": ["@Momro"],
+  "config_flow": true,
+  "iot_class": "cloud_polling",
+  "version": "1.0.0",
+  "requirements": ["aiohttp>=3.8.1"]
+}

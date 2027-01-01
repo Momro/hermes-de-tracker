@@ -1,0 +1,297 @@
+from typing import Any, Dict
+from homeassistant.components.sensor import SensorDeviceClass, SensorEntity
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.update_coordinator import CoordinatorEntity
+
+from .const import DOMAIN, STATUS_DELIVERED
+from .coordinator import HermesTrackingDataUpdateCoordinator
+from .delivery_window import format_delivery_window, get_delivery_window
+from .entity_helpers import track_shipment_entities
+
+
+async def async_setup_entry(
+    hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback
+) -> None:
+    """Set up the sensor platform."""
+    coordinator: HermesTrackingDataUpdateCoordinator = hass.data[DOMAIN][entry.entry_id]
+
+    entry_entities = [HermesLastApiPollSensor(coordinator, entry)]
+    if coordinator.imap_configured:
+        entry_entities.append(HermesLastMailScanSensor(coordinator, entry))
+    async_add_entities(entry_entities)
+
+    track_shipment_entities(
+        coordinator,
+        entry,
+        async_add_entities,
+        lambda coordinator, number: _shipment_sensors(
+            coordinator, number, entry.entry_id
+        ),
+    )
+
+
+def _shipment_sensors(coordinator, number, entry_id):
+    entities = [
+        HermesStatusSensor(coordinator, number, entry_id),
+        HermesLastEventSensor(coordinator, number, entry_id),
+        HermesDeliveryWindowSensor(coordinator, number, entry_id),
+    ]
+    details = (coordinator.data or {}).get(number, {}).get("details", {}) or {}
+    for role, sensor_class in (
+        ("sender", HermesSenderSensor),
+        ("receiver", HermesReceiverSensor),
+    ):
+        party = details.get(role) or {}
+        if party.get("name"):
+            entities.append(sensor_class(coordinator, number, entry_id))
+    return entities
+
+
+class HermesEntryEntity(CoordinatorEntity):
+    """Basis für eintragsweite Status-Entitäten (Gerät des Config-Eintrags)."""
+
+    def __init__(self, coordinator, entry):
+        """Initialize."""
+        super().__init__(coordinator)
+        self._entry_id = entry.entry_id
+        self._entry_title = entry.title
+
+    @property
+    def available(self):
+        """Immer verfügbar, damit der Status auch bei fehlgeschlagenem Poll sichtbar bleibt."""
+        return True
+
+    @property
+    def device_info(self):
+        return {
+            "identifiers": {(DOMAIN, self._entry_id)},
+            "name": self._entry_title or "Hermes Tracking",
+            "manufacturer": "Hermes",
+        }
+
+
+class HermesLastMailScanSensor(HermesEntryEntity, SensorEntity):
+    """Zeitpunkt des letzten IMAP-Mailabrufs (UTC)."""
+
+    _attr_device_class = SensorDeviceClass.TIMESTAMP
+
+    @property
+    def unique_id(self):
+        return f"{self._entry_id}_last_mail_scan"
+
+    @property
+    def name(self):
+        return "Hermes Letzter Mailabruf"
+
+    @property
+    def icon(self):
+        return "mdi:email-sync"
+
+    @property
+    def native_value(self):
+        return self.coordinator.last_mail_scan
+
+
+class HermesLastApiPollSensor(HermesEntryEntity, SensorEntity):
+    """Zeitpunkt des letzten Pollings des Hermes-Tracking-Endpunkts (UTC)."""
+
+    _attr_device_class = SensorDeviceClass.TIMESTAMP
+
+    @property
+    def unique_id(self):
+        return f"{self._entry_id}_last_api_poll"
+
+    @property
+    def name(self):
+        return "Hermes Letzte API-Abfrage"
+
+    @property
+    def icon(self):
+        return "mdi:api"
+
+    @property
+    def native_value(self):
+        return self.coordinator.last_api_poll
+
+
+class HermesParcelEntity(CoordinatorEntity):
+    """Base class for Hermes parcel entities."""
+
+    def __init__(self, coordinator, shipment_number, entry_id):
+        """Initialize."""
+        super().__init__(coordinator)
+        self.shipment_number = shipment_number
+        self._entry_id = entry_id
+
+    @property
+    def parcel_data(self):
+        """Return parcel data."""
+        return (self.coordinator.data or {}).get(self.shipment_number, {})
+
+    @property
+    def device_info(self):
+        return {
+            "identifiers": {(DOMAIN, f"{self._entry_id}_{self.shipment_number}")},
+            "name": f"Hermes {self.shipment_number}",
+            "manufacturer": "Hermes",
+            "model": "Paket",
+        }
+
+
+class HermesPartySensor(HermesParcelEntity, SensorEntity):
+    _role = ""
+    _label = ""
+    _icon = ""
+
+    @property
+    def unique_id(self):
+        return f"{self._entry_id}_{self.shipment_number}_{self._role}"
+
+    @property
+    def name(self):
+        return f"Hermes {self._label} {self.shipment_number}"
+
+    @property
+    def icon(self):
+        return self._icon
+
+    @property
+    def party_data(self):
+        details = self.parcel_data.get("details", {}) or {}
+        return details.get(self._role) or {}
+
+    @property
+    def native_value(self):
+        name = self.party_data.get("name")
+        return name.strip(" ,;:*") if isinstance(name, str) else name
+
+    @property
+    def extra_state_attributes(self):
+        party = self.party_data
+        if not party:
+            return {}
+        return {"source": party.get("source")}
+
+
+class HermesSenderSensor(HermesPartySensor):
+    _role = "sender"
+    _label = "Absender"
+    _icon = "mdi:account-arrow-up"
+
+
+class HermesReceiverSensor(HermesPartySensor):
+    _role = "receiver"
+    _label = "Empfänger"
+    _icon = "mdi:account-arrow-down"
+
+
+class HermesDeliveryWindowSensor(HermesParcelEntity, SensorEntity):
+    @property
+    def unique_id(self):
+        return f"{self._entry_id}_{self.shipment_number}_delivery_window"
+
+    @property
+    def name(self):
+        return f"Hermes Lieferzeitfenster {self.shipment_number}"
+
+    @property
+    def icon(self):
+        return "mdi:clock-outline"
+
+    @property
+    def native_value(self):
+        status = self.parcel_data.get("status", {}) or {}
+        if (status.get("statusCode") or "").lower() == STATUS_DELIVERED:
+            return "Zugestellt"
+        return format_delivery_window(self.parcel_data)
+
+    @property
+    def extra_state_attributes(self):
+        start, end = get_delivery_window(self.parcel_data)
+        remark = self.parcel_data.get("estimatedTimeOfDeliveryRemark")
+        if not any((start, end, remark)):
+            return {}
+        return {
+            "estimated_from": start.isoformat() if start else None,
+            "estimated_through": end.isoformat() if end else None,
+            "remark": remark,
+        }
+
+
+class HermesStatusSensor(HermesParcelEntity, SensorEntity):
+    """Aktueller Sendungsstatus (historyText des neuesten Events, deutsch)."""
+
+    @property
+    def unique_id(self):
+        return f"{self._entry_id}_{self.shipment_number}_status"
+
+    @property
+    def name(self):
+        return f"Hermes Status {self.shipment_number}"
+
+    @property
+    def icon(self):
+        return "mdi:package-variant"
+
+    @property
+    def native_value(self):
+        st = self.parcel_data.get("status", {})
+        if (st.get("statusCode") or "").lower() == STATUS_DELIVERED:
+            return "Zugestellt"
+        return st.get("description") or "unbekannt"
+
+    @property
+    def extra_state_attributes(self):
+        st = self.parcel_data.get("status", {})
+        events = self.parcel_data.get("events", [])[:10]
+        return {
+            "shipment_number": self.shipment_number,
+            "status_code": st.get("statusCode"),
+            "parcel_status": st.get("parcelStatus"),
+            "timestamp": st.get("timestamp"),
+            "service_url": self.parcel_data.get("serviceUrl"),
+            "events": [
+                {
+                    "timestamp": e.get("timestamp"),
+                    "status_code": e.get("statusCode"),
+                    "parcel_status": e.get("parcelStatus"),
+                    "description": e.get("description"),
+                }
+                for e in events
+            ],
+        }
+
+
+class HermesLastEventSensor(HermesParcelEntity, SensorEntity):
+    """Neuester Tracking-Event (events[0] ist der aktuellste)."""
+
+    @property
+    def unique_id(self):
+        return f"{self._entry_id}_{self.shipment_number}_last_event"
+
+    @property
+    def name(self):
+        return f"Hermes letzter Scan {self.shipment_number}"
+
+    @property
+    def icon(self):
+        return "mdi:map-marker-path"
+
+    @property
+    def native_value(self):
+        events = self.parcel_data.get("events", [])
+        return events[0].get("timestamp") if events else None
+
+    @property
+    def extra_state_attributes(self):
+        events = self.parcel_data.get("events", [])
+        if not events:
+            return {}
+        e = events[0]
+        return {
+            "description": e.get("description"),
+            "status_code": e.get("statusCode"),
+            "parcel_status": e.get("parcelStatus"),
+        }

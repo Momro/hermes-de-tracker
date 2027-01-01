@@ -1,0 +1,52 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Hermes Tracking (tracking endpoint + mailbox scan)",
+        "description": "**No API key needed:** the integration uses the public, keyless tracking endpoint of the myhermes.de widget (`api.my-deliveries.de`). Only the tracking number is required.\n\n**IMAP (optional):** mailbox that receives Hermes notifications. Only mails from the allowed senders are evaluated (default: @myhermes.de, @hermesworld.de, @hermes.de). The integration polls it at a configurable interval (1, 5, 15, 30 or 60 min) itself and collects tracking numbers automatically — no external cron needed. Numbers are stored in the tracking file (default `/config/hermes_tracking_numbers.json`).\n\n**Subfolders:** enter the full path, e.g. `INBOX/Notifications/Hermes`. The delimiter depends on the server (`/` or `.`) — on failure the error message lists all available folders.",
+        "data": {
+          "tracking_file": "Path to tracking file",
+          "tracking_numbers": "Tracking numbers (comma-separated, optional)",
+          "imap_host": "IMAP host (optional, e.g. imap.gmail.com)",
+          "imap_port": "IMAP port",
+          "imap_user": "IMAP user",
+          "imap_pass": "IMAP password (app password)",
+          "imap_mailbox": "IMAP mailbox",
+          "mail_scan_interval": "Mail polling interval in minutes (1, 5, 15, 30 or 60)",
+          "allowed_senders": "Allowed senders (comma-separated; @myhermes.de = whole domain)"
+        }
+      }
+    },
+    "error": {
+      "imap_incomplete": "IMAP host requires user and password.",
+      "invalid_mail_scan_interval": "Allowed intervals: 1, 5, 15, 30 or 60 minutes."
+    },
+    "abort": {
+      "already_configured": "This mailbox is already configured in another entry."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Configure Hermes Tracking",
+        "description": "Change the settings of the existing entry. Leave the IMAP password blank to keep the stored password. Clear the IMAP host to disable the mailbox scan. For subfolders enter the full path (e.g. `INBOX/Notifications/Hermes`). The integration reloads after saving.",
+        "data": {
+          "tracking_file": "Path to tracking file",
+          "tracking_numbers": "Tracking numbers (comma-separated)",
+          "imap_host": "IMAP host (blank = disable mailbox scan)",
+          "imap_port": "IMAP port",
+          "imap_user": "IMAP user",
+          "imap_pass": "New IMAP password (blank = unchanged)",
+          "imap_mailbox": "IMAP mailbox",
+          "mail_scan_interval": "Mail polling interval in minutes (1, 5, 15, 30 or 60)",
+          "allowed_senders": "Allowed senders (comma-separated; @myhermes.de = whole domain)"
+        }
+      }
+    },
+    "error": {
+      "imap_incomplete": "IMAP host requires user and password.",
+      "invalid_mail_scan_interval": "Allowed intervals: 1, 5, 15, 30 or 60 minutes.",
+      "already_configured": "This mailbox is already configured in another entry."
+    }
+  }
+}
