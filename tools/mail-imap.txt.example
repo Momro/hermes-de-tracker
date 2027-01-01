@@ -1,0 +1,12 @@
+# Vorlage fuer /vibe/keys/mail-imap.txt  (chmod 600!)
+# Das Postfach, in das der Mail-Filter die Hermes-Mails weiterleitet.
+# Bei Gmail: IMAP aktivieren + App-Passwort (16 Zeichen) verwenden, nicht das Konto-Passwort.
+IMAP_HOST=imap.gmail.com
+IMAP_PORT=993
+MAIL_USER=hermes-postfach@example.com
+MAIL_PASS=<app-passwort>
+MAILBOX=INBOX
+OUT_FILE=/vibe/hermes/tracking_numbers.json
+# Optional: Absender-Allowlist (Komma-getrennt; @domain = ganze Domain).
+# Ohne Eintrag gilt die Heuristik — wegen Hermes-Phishing-Mails besser setzen!
+ALLOWED_SENDERS=@myhermes.de,@hermesworld.de,@hermes.de
